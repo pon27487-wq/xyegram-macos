@@ -1,0 +1,38 @@
+workflows:
+  xyegram-macos:
+    name: Build Xyegram macOS
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+
+    environment:
+      xcode: latest
+
+    scripts:
+      - name: Download dependencies
+        script: |
+          git submodule update --init --recursive
+
+      - name: Prepare build environment
+        script: |
+          sh scripts/setup_build_env.sh --build
+
+      - name: Build Xyegram
+        script: |
+          xcodebuild \
+            -workspace Telegram-Mac.xcworkspace \
+            -scheme Telegram \
+            -configuration Release \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package application
+        script: |
+          mkdir -p artifacts
+          for app in build/Build/Products/Release/*.app; do
+            ditto -c -k --keepParent "$app" \
+              "artifacts/$(basename "$app").zip"
+          done
+
+    artifacts:
+      - artifacts/*.zip
