@@ -1,3 +1,4 @@
+
 workflows:
   xyegram-macos:
     name: Build Xyegram macOS
@@ -6,18 +7,39 @@ workflows:
 
     environment:
       xcode: latest
+      vars:
+        MACOSX_DEPLOYMENT_TARGET: "12.0"
+        CMAKE_POLICY_VERSION_MINIMUM: "3.5"
 
     scripts:
       - name: Download dependencies
         script: |
           git submodule update --init --recursive
 
+      - name: Install Rust and Cargo
+        script: |
+          set -e
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal
+          fi
+          export PATH="$HOME/.cargo/bin:$PATH"
+          echo "PATH=$PATH" >> "$CM_ENV"
+          rustc --version
+          cargo --version
+
       - name: Prepare build environment
         script: |
+          set -e
+          export PATH="$HOME/.cargo/bin:$PATH"
+          export MACOSX_DEPLOYMENT_TARGET=12.0
+          export CMAKE_POLICY_VERSION_MINIMUM=3.5
+          cargo --version
           sh scripts/setup_build_env.sh --build
 
       - name: Build Xyegram
         script: |
+          set -e
+          export PATH="$HOME/.cargo/bin:$PATH"
           xcodebuild \
             -workspace Telegram-Mac.xcworkspace \
             -scheme Telegram \
@@ -29,6 +51,7 @@ workflows:
 
       - name: Package application
         script: |
+          set -e
           mkdir -p artifacts
           for app in build/Build/Products/Release/*.app; do
             ditto -c -k --keepParent "$app" \
