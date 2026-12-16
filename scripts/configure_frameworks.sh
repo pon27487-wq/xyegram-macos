@@ -77,7 +77,7 @@ do
     sh "$ROOT_DIR/scripts/time-step.sh" "framework-$LIB" \
         xcrun xcodebuild build \
         -project "$PROJECT_DIR/$FWNAME.xcodeproj" \
-        -configuration Release BUILD_LIBRARY_FOR_DISTRIBUTION=YES \
+-configuration Release BUILD_LIBRARY_FOR_DISTRIBUTION=YES MACOSX_DEPLOYMENT_TARGET=12.0 \
         -scheme "$FWNAME" \
         -derivedDataPath "$TELEGRAM_FRAMEWORK_DERIVED_DATA_PATH/$LIB" \
         -destination 'generic/platform=macOS'
