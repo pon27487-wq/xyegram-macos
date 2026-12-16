@@ -67,6 +67,7 @@ BREW_PACKAGES=(
   pkg-config
 )
 log "Installing build dependencies: ${BREW_PACKAGES[*]}"
+export HOMEBREW_NO_AUTO_UPDATE=1
 brew install "${BREW_PACKAGES[@]}"
 
 # ---------------------------------------------------------------------------
