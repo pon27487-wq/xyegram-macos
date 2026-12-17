@@ -13,6 +13,13 @@ workflows:
         CARGO_INCREMENTAL: "0"
 
     scripts:
+      - name: Install Metal Toolchain
+        script: |
+          set -e
+          xcodebuild -downloadComponent MetalToolchain
+          xcrun --find metal
+          xcrun metal --version
+
       - name: Download dependencies
         script: |
           set -e
@@ -21,7 +28,6 @@ workflows:
       - name: Install Rust 1.100.1
         script: |
           set -e
-
           export PATH="$HOME/.cargo/bin:$PATH"
 
           if ! command -v rustup >/dev/null 2>&1; then
@@ -64,7 +70,6 @@ workflows:
       - name: Verify WalletEngine
         script: |
           set -e
-
           export PATH="$HOME/.cargo/bin:$PATH"
           export RUSTUP_TOOLCHAIN=1.100.1
 
@@ -83,7 +88,6 @@ workflows:
       - name: Prepare build environment
         script: |
           set -e
-
           export PATH="$HOME/.cargo/bin:$PATH"
           export RUSTUP_TOOLCHAIN=1.100.1
           export MACOSX_DEPLOYMENT_TARGET=12.0
@@ -98,7 +102,6 @@ workflows:
       - name: Build Xyegram
         script: |
           set -e
-
           export PATH="$HOME/.cargo/bin:$PATH"
           export RUSTUP_TOOLCHAIN=1.100.1
 
@@ -114,7 +117,6 @@ workflows:
       - name: Package application
         script: |
           set -e
-
           mkdir -p artifacts
 
           for app in build/Build/Products/Release/*.app; do
