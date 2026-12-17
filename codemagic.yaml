@@ -1,105 +1,89 @@
 workflows:
   xyegram-macos:
-    name: Xyegram Rust Diagnostic
+    name: Xyegram Rust Compatibility Test
     instance_type: mac_mini_m2
     max_build_duration: 30
 
     environment:
       xcode: latest
-      vars:
-        MACOSX_DEPLOYMENT_TARGET: "12.0"
-        RUSTUP_TOOLCHAIN: "1.96.1"
-        CARGO_INCREMENTAL: "0"
-        CMAKE_POLICY_VERSION_MINIMUM: "3.5"
 
     scripts:
-      - name: Download dependencies
+      - name: Test Rust compatibility
         script: |
           set -e
-          git submodule update --init --recursive
-
-      - name: Install Rust
-        script: |
-          set -e
-
           export PATH="$HOME/.cargo/bin:$PATH"
 
           if ! command -v rustup >/dev/null 2>&1; then
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
           fi
 
-          rustup toolchain install 1.96.1 --profile minimal
-          rustup default 1.96.1
-
-          rustup target add aarch64-apple-darwin
-          rustup target add x86_64-apple-darwin
-
-          echo "PATH=$PATH" >> "$CM_ENV"
-
-          rustc --version
-          cargo --version
-
-      - name: Diagnose WalletEngine
-        script: |
-          set -e
-          set -o pipefail
-
-          export PATH="$HOME/.cargo/bin:$PATH"
-
+          unset RUSTUP_TOOLCHAIN
+          unset RUSTC
           unset RUSTFLAGS
           unset CARGO_ENCODED_RUSTFLAGS
           unset RUSTC_WRAPPER
           unset RUSTC_WORKSPACE_WRAPPER
-          unset SDKROOT
-          unset DYLD_LIBRARY_PATH
-          unset DYLD_FRAMEWORK_PATH
-          unset DYLD_FALLBACK_LIBRARY_PATH
-          unset CARGO_BUILD_TARGET
 
-          export RUSTC="$(rustup which rustc --toolchain 1.96.1)"
-          export CARGO="$(rustup which cargo --toolchain 1.96.1)"
           export MACOSX_DEPLOYMENT_TARGET=12.0
           export CARGO_INCREMENTAL=0
 
-          ROOT="$PWD"
-          mkdir -p "$ROOT/artifacts"
+          TEST_DIR="$(mktemp -d)"
+          cd "$TEST_DIR"
 
-          cd submodules/telegram-ios/third-party/wallet-engine/wallet-engine
+          mkdir -p src
 
-          echo "=== Rust toolchain ==="
-          rustup show
-          rustc -vV
-          cargo -vV
+          cat > Cargo.toml <<'EOF'
+          [package]
+          name = "rust-compatibility-test"
+          version = "0.1.0"
+          edition = "2024"
 
-          echo "=== Cargo configuration ==="
+          [dependencies]
+          zeroize = { version = "=1.9.0", features = ["derive"] }
+          zeroize_derive = "=1.5.0"
+          EOF
 
-          for f in .cargo/config .cargo/config.toml "$HOME/.cargo/config.toml"; do
-            if [ -f "$f" ]; then
-              echo "$f"
-              cat "$f"
+          cat > src/main.rs <<'EOF'
+          use zeroize::Zeroize;
+
+          #[derive(Zeroize)]
+          struct Test {
+              value: u64,
+          }
+
+          fn main() {
+              let mut test = Test { value: 123 };
+              test.zeroize();
+              assert_eq!(test.value, 0);
+              println!("ZEROIZE WORKS");
+          }
+          EOF
+
+          SUCCESS=0
+
+          for VERSION in 1.96.1 1.97.0 stable; do
+            echo "================================"
+            echo "TESTING RUST $VERSION"
+            echo "================================"
+
+            if ! rustup toolchain install "$VERSION" --profile minimal; then
+              echo "INSTALL FAILED: $VERSION"
+              continue
+            fi
+
+            rustup run "$VERSION" rustc --version
+
+            export CARGO_TARGET_DIR="$TEST_DIR/target-$VERSION"
+
+            if rustup run "$VERSION" cargo run --release; then
+              echo "SUCCESS: $VERSION"
+              SUCCESS=1
+            else
+              echo "FAILED: $VERSION"
             fi
           done
 
-          export CARGO_TARGET_DIR="$(mktemp -d)/wallet-engine"
-
-          echo "=== Standalone WalletEngine build ==="
-
-          "$CARGO" build \
-            --package wallet-engine \
-            --release \
-            --locked \
-            --target aarch64-apple-darwin \
-            -vv 2>&1 | tee "$ROOT/artifacts/rust-build.log"
-
-          echo "=== Swift bindings test ==="
-
-          "$CARGO" run \
-            --manifest-path xtask/Cargo.toml \
-            --locked \
-            -- bindings swift \
-            2>&1 | tee "$ROOT/artifacts/bindings.log"
-
-          echo "=== DIAGNOSTIC SUCCESS ==="
-
-    artifacts:
-      - artifacts/*.log
+          if [ "$SUCCESS" -eq 0 ]; then
+            echo "ALL TOOLCHAINS FAILED"
+            exit 1
+          fi
