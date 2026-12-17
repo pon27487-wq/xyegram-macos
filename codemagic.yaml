@@ -1,89 +1,128 @@
 workflows:
   xyegram-macos:
-    name: Xyegram Rust Compatibility Test
+    name: Build Xyegram macOS
     instance_type: mac_mini_m2
-    max_build_duration: 30
+    max_build_duration: 120
 
     environment:
       xcode: latest
+      vars:
+        MACOSX_DEPLOYMENT_TARGET: "12.0"
+        CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+        RUSTUP_TOOLCHAIN: "1.100.1"
+        CARGO_INCREMENTAL: "0"
 
     scripts:
-      - name: Test Rust compatibility
+      - name: Download dependencies
         script: |
           set -e
+          git submodule update --init --recursive
+
+      - name: Install Rust 1.100.1
+        script: |
+          set -e
+
           export PATH="$HOME/.cargo/bin:$PATH"
 
           if ! command -v rustup >/dev/null 2>&1; then
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
           fi
 
-          unset RUSTUP_TOOLCHAIN
-          unset RUSTC
-          unset RUSTFLAGS
-          unset CARGO_ENCODED_RUSTFLAGS
-          unset RUSTC_WRAPPER
-          unset RUSTC_WORKSPACE_WRAPPER
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
 
+          rustup target add aarch64-apple-darwin --toolchain 1.100.1
+          rustup target add x86_64-apple-darwin --toolchain 1.100.1
+
+          echo "PATH=$PATH" >> "$CM_ENV"
+          echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$CM_ENV"
+          echo "RUSTC=$(rustup which rustc --toolchain 1.100.1)" >> "$CM_ENV"
+          echo "CARGO=$(rustup which cargo --toolchain 1.100.1)" >> "$CM_ENV"
+
+          rustc --version
+          cargo --version
+
+      - name: Update WalletEngine toolchain
+        script: |
+          set -e
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("core-xprojects/wallet-engine/wallet-engine/build.sh")
+          text = path.read_text()
+          text = text.replace("1.96.1", "1.100.1")
+          path.write_text(text)
+
+          print("WalletEngine updated to Rust 1.100.1")
+          PY
+
+          rm -rf "$HOME/Library/Caches/TelegramCI/Release/Cargo/wallet-engine"
+          rm -rf "$HOME/Library/Caches/TelegramCI/Release/FrameworkDerivedData/wallet-engine"
+          rm -rf submodules/telegram-ios/third-party/wallet-engine/wallet-engine/target
+
+      - name: Verify WalletEngine
+        script: |
+          set -e
+
+          export PATH="$HOME/.cargo/bin:$PATH"
+          export RUSTUP_TOOLCHAIN=1.100.1
+
+          cd submodules/telegram-ios/third-party/wallet-engine/wallet-engine
+
+          export CARGO_TARGET_DIR="$(mktemp -d)/wallet-engine"
+
+          cargo build \
+            --package wallet-engine \
+            --release \
+            --locked \
+            --target aarch64-apple-darwin
+
+          echo "WALLETENGINE TEST PASSED"
+
+      - name: Prepare build environment
+        script: |
+          set -e
+
+          export PATH="$HOME/.cargo/bin:$PATH"
+          export RUSTUP_TOOLCHAIN=1.100.1
           export MACOSX_DEPLOYMENT_TARGET=12.0
+          export CMAKE_POLICY_VERSION_MINIMUM=3.5
           export CARGO_INCREMENTAL=0
 
-          TEST_DIR="$(mktemp -d)"
-          cd "$TEST_DIR"
+          rustc --version
+          cargo --version
 
-          mkdir -p src
+          sh scripts/setup_build_env.sh --build
 
-          cat > Cargo.toml <<'EOF'
-          [package]
-          name = "rust-compatibility-test"
-          version = "0.1.0"
-          edition = "2024"
+      - name: Build Xyegram
+        script: |
+          set -e
 
-          [dependencies]
-          zeroize = { version = "=1.9.0", features = ["derive"] }
-          zeroize_derive = "=1.5.0"
-          EOF
+          export PATH="$HOME/.cargo/bin:$PATH"
+          export RUSTUP_TOOLCHAIN=1.100.1
 
-          cat > src/main.rs <<'EOF'
-          use zeroize::Zeroize;
+          xcodebuild \
+            -workspace Telegram-Mac.xcworkspace \
+            -scheme Telegram \
+            -configuration Release \
+            -derivedDataPath build \
+            MACOSX_DEPLOYMENT_TARGET=12.0 \
+            CODE_SIGNING_ALLOWED=NO \
+            build
 
-          #[derive(Zeroize)]
-          struct Test {
-              value: u64,
-          }
+      - name: Package application
+        script: |
+          set -e
 
-          fn main() {
-              let mut test = Test { value: 123 };
-              test.zeroize();
-              assert_eq!(test.value, 0);
-              println!("ZEROIZE WORKS");
-          }
-          EOF
+          mkdir -p artifacts
 
-          SUCCESS=0
+          for app in build/Build/Products/Release/*.app; do
+            test -d "$app"
 
-          for VERSION in 1.96.1 1.97.0 stable; do
-            echo "================================"
-            echo "TESTING RUST $VERSION"
-            echo "================================"
-
-            if ! rustup toolchain install "$VERSION" --profile minimal; then
-              echo "INSTALL FAILED: $VERSION"
-              continue
-            fi
-
-            rustup run "$VERSION" rustc --version
-
-            export CARGO_TARGET_DIR="$TEST_DIR/target-$VERSION"
-
-            if rustup run "$VERSION" cargo run --release; then
-              echo "SUCCESS: $VERSION"
-              SUCCESS=1
-            else
-              echo "FAILED: $VERSION"
-            fi
+            ditto -c -k --keepParent "$app" \
+              "artifacts/$(basename "$app").zip"
           done
 
-          if [ "$SUCCESS" -eq 0 ]; then
-            echo "ALL TOOLCHAINS FAILED"
-            exit 1
-          fi
+    artifacts:
+      - artifacts/*.zip
