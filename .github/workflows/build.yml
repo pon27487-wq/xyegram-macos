@@ -81,6 +81,17 @@ jobs:
           print("WalletEngine uses Rust 1.100.1")
           PY
 
+      - name: Install matching flatc for Intel
+        if: runner.arch == 'X64'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/google/flatbuffers/releases/download/v24.12.23/MacIntel.flatc.binary.zip -o flatc.zip
+          echo '65dd29a4e69388128d31211dc9f46c43c6ccbb96d959f8e08c85f19cafa1a104  flatc.zip' | shasum -a 256 -c -
+          unzip -p flatc.zip flatc > flatc-intel
+          install -m 755 flatc-intel "$GITHUB_WORKSPACE/scripts/flatc"
+          "$GITHUB_WORKSPACE/scripts/flatc" --version
+
       - name: Prepare dependencies
         run: |
           set -e
