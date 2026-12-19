@@ -66,9 +66,33 @@ BREW_PACKAGES=(
   automake
   pkg-config
 )
-log "Installing build dependencies: ${BREW_PACKAGES[*]}"
 export HOMEBREW_NO_AUTO_UPDATE=1
-brew install "${BREW_PACKAGES[@]}"
+if [ "${GITHUB_ACTIONS:-}" = true ] && [ "$ARCH" = x86_64 ]; then
+  # Avoid rebuilding Python and overwriting the runner's idle3.15.
+  if ! command -v meson >/dev/null 2>&1; then
+    tools="$RUNNER_TEMP/xyegram-tools"
+    python3 -m venv "$tools/venv"
+    "$tools/venv/bin/python" -m pip install --disable-pip-version-check 'meson==1.12.1'
+    mkdir -p "$tools/bin"
+    ln -sf "$tools/venv/bin/meson" "$tools/bin/meson"
+    export PATH="$tools/bin:$PATH"
+    echo "$tools/bin" >> "$GITHUB_PATH"
+  fi
+  meson --version
+  export HOMEBREW_NO_INSTALL_UPGRADE=1
+  for package in "${BREW_PACKAGES[@]}"; do
+    case "$package" in
+      meson) continue ;;
+      openssl@3|zlib|libtool)
+        if [ -d "$(brew --prefix)/opt/$package" ]; then continue; fi ;;
+      *) if command -v "$package" >/dev/null 2>&1; then continue; fi ;;
+    esac
+    log "Installing missing dependency $package"
+    brew install "$package"
+  done
+else
+  brew install "${BREW_PACKAGES[@]}"
+fi
 
 # ---------------------------------------------------------------------------
 # 3. Rosetta 2 (Apple Silicon only)
