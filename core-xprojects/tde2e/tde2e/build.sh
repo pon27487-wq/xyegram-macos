@@ -38,7 +38,14 @@ ARM64_DIR="$BUILD_DIR/arm64"
 mkdir -p "$ARM64_DIR"
 pushd "$ARM64_DIR"
 
+# Step 1 already ran the generators natively. Never execute ARM tools on Intel.
+arm_cross_flags=""
+if [ "$(uname -m)" = x86_64 ]; then
+    arm_cross_flags="-DCMAKE_SYSTEM_NAME=Darwin -DCMAKE_SYSTEM_PROCESSOR=arm64"
+fi
+
 cmake "$SOURCE_DIR" \
+    $arm_cross_flags \
     -DCMAKE_OSX_ARCHITECTURES=arm64 \
     -DCMAKE_C_FLAGS="$PATH_PREFIX_MAP" \
     -DCMAKE_CXX_FLAGS="$PATH_PREFIX_MAP" \
